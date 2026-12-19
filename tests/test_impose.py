@@ -20,7 +20,8 @@ class ImpositionTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.folder = Path(tmp.name)
+        # Windows TEMP can use an 8.3 alias while inspect_pdf returns the long path.
+        self.folder = Path(tmp.name).resolve()
 
     def make(self, name, n, rotated=False):
         path = self.folder / name
