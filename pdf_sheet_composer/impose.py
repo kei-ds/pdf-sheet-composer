@@ -9,6 +9,7 @@ from pathlib import Path
 import pymupdf as pdf
 
 from . import APP_NAME
+from .contents import draw_contents, paginate
 
 # Keep physical dimensions in millimetres until the PDF boundary. The library's
 # named sizes round each edge to an integer point before layout.
@@ -55,6 +56,11 @@ class Job:
     height: float
     columns: int
     rows: int
+    contents: tuple = ()
+
+    @property
+    def page_count(self):
+        return len(self.contents) + len(self.sheets)
 
 
 def sort_key(path):
@@ -124,11 +130,15 @@ def plan(
     *,
     n=8,
     direction="自动",
+    contents=False,
 ):
     if not sources:
         return []
     if separate:
-        return [plan([source], paper, layout, n=n, direction=direction)[0] for source in sources]
+        return [
+            plan([source], paper, layout, n=n, direction=direction, contents=contents)[0]
+            for source in sources
+        ]
     w, h, columns, rows = geometry(sources, paper, n, layout, direction)
     sheets = []
     number = 0
@@ -142,7 +152,8 @@ def plan(
             sheets[-1].append(Tile(src, index, number))
     name = sources[0].path.stem if len(sources) == 1 else "合并"
     suffix = f"_{n}合1.pdf"
-    return [Job(name[:130] + suffix, sheets, w, h, columns, rows)]
+    index_pages = paginate(sheets, w, h) if contents else ()
+    return [Job(name[:130] + suffix, sheets, w, h, columns, rows, index_pages)]
 
 
 class Reader:
@@ -215,7 +226,11 @@ def preview(job, sheet, width, height):
     reader = Reader()
     try:
         with pdf.open() as doc:
-            page = draw_sheet(doc, reader, job, job.sheets[sheet])
+            if sheet < len(job.contents):
+                page = doc.new_page(width=job.width, height=job.height)
+                draw_contents(page, job, sheet, links=False)
+            else:
+                page = draw_sheet(doc, reader, job, job.sheets[sheet - len(job.contents)])
             scale = min(width / job.width, height / job.height)
             return page.get_pixmap(matrix=pdf.Matrix(scale, scale), alpha=False).tobytes("ppm")
     finally:
@@ -233,17 +248,25 @@ def export(job, folder, progress=lambda n: None):
         temp = Path(f.name)
     try:
         with pdf.open() as doc:
-            for i, tiles in enumerate(job.sheets, 1):
+            if job.contents:
+                toc.append([1, "目录", 1])
+                for _ in job.contents:
+                    doc.new_page(width=job.width, height=job.height)
+            for i, tiles in enumerate(job.sheets, 1 + len(job.contents)):
                 for tile in tiles:
                     if tile.index == 0:
                         toc.append([1, tile.src.path.stem, i])
                 draw_sheet(doc, reader, job, tiles)
-                progress(i)
+                progress(i - len(job.contents))
+            # Link targets must already exist before inserting PDF destinations.
+            for i in range(len(job.contents)):
+                draw_contents(doc[i], job, i)
+                progress(len(job.sheets) + i + 1)
             doc.set_toc(toc)
             doc.set_metadata({"title": Path(job.name).stem, "creator": APP_NAME})
             doc.save(temp, garbage=3, deflate=True, use_objstms=1)
         with pdf.open(temp) as check:
-            if check.page_count != len(job.sheets) or check.is_repaired:
+            if check.page_count != job.page_count or check.is_repaired:
                 raise ValueError("输出文件校验失败")
         # Windows rename fails if a target already exists. Never replace an input.
         for suffix in range(1, 100000):

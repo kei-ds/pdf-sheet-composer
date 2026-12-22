@@ -62,6 +62,31 @@ class ImpositionTests(unittest.TestCase):
         with pdf.open(output) as doc:
             self.assertEqual(doc.metadata["creator"], "pdf拼接")
 
+    def test_contents_with_shared_sheet(self):
+        sources = [self.make("第一讲.pdf", 5), self.make("Lesson 2.pdf", 3)]
+        job = plan(sources, n=4, contents=True)[0]
+        self.assertTrue(preview(job, 0, 350, 500).startswith(b"P6"))
+        with pdf.open(export(job, self.folder)) as doc:
+            self.assertEqual(len(doc), 3)
+            text = doc[0].get_text()
+            for value in ("目录", "第一讲.pdf", "Lesson 2.pdf", "2–3", "1–5", "6–8"):
+                self.assertIn(value, text)
+            self.assertEqual([link["page"] for link in doc[0].get_links()], [1, 2])
+            self.assertEqual([entry[2] for entry in doc.get_toc()], [1, 2, 3])
+        separate = plan(sources, separate=True, contents=True, n=4)
+        self.assertEqual([j.page_count for j in separate], [3, 2])
+        self.assertEqual(plan(sources, n=4)[0].page_count, 2)
+
+    def test_contents_pagination(self):
+        sources = [self.make("文档" * 20 + str(i) + ".pdf", 1) for i in range(37)]
+        job = plan(sources, contents=True, direction="横向", fresh=True, restart=True)[0]
+        with pdf.open(export(job, self.folder)) as doc:
+            offset = len(doc) - 37
+            self.assertGreater(offset, 1)
+            links = [link["page"] for i in range(offset) for link in doc[i].get_links()]
+            self.assertEqual(links, list(range(offset, len(doc))))
+            self.assertEqual(doc.get_toc()[-1][2], len(doc))
+
     def test_rotated_blank(self):
         a = self.make("rotation.pdf", 8, True)
         job = plan([a], layout="2 列 × 4 行")[0]

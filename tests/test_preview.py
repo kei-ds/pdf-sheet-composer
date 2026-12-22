@@ -28,6 +28,19 @@ class PreviewTests(unittest.TestCase):
     def test_window_title(self):
         self.assertTrue(self.ui.root.title().startswith("pdf拼接"))
 
+    def test_toggle_contents_and_jump(self):
+        ui = self.ui
+        toggle = next(c for c in ui.checks if "生成目录" in c["text"])
+        self.assertEqual(len(ui.sheets), 1)
+        toggle.invoke()
+        self.assertEqual(len(ui.sheets), 2)
+        ui.jump(None)
+        self.assertEqual(ui.index, 1)
+        ui.mode.set("每份单独导出")
+        ui.refresh()
+        toggle.invoke()
+        self.assertEqual(len(ui.sheets), 1)
+
     def show(self, n, paper):
         ui = self.ui
         ui.paper.set(paper)

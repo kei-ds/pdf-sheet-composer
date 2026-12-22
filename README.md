@@ -23,6 +23,8 @@ Turn PDFs into numbered handouts on Windows. Choose how many pages fit on each s
 
 ### 合并、分页和编号
 
+**生成目录（v1.1.0）** 默认关闭。勾选后，预览和导出文件开头会增加可打印的目录，列出每份 PDF 的文件名、原页编号和拼接后页码。页码包含目录自身，点击导出文件中的条目可跳转到对应起始页。多份文件共用同一张纸时，页码范围会重叠。单独导出时，每份 PDF 都有自己的目录。
+
 默认按列表顺序合并，跨文件连续排版和编号，并按源文件名创建书签。合并时可以分别控制分页和编号。
 
 | 选项 | 效果 |
@@ -53,6 +55,8 @@ Download the [portable Windows x64 ZIP](https://github.com/kei-ds/pdf-sheet-comp
 4. **Preview and export.** Scroll or use Page Up and Page Down to browse the sheets. Click **导出 PDF**. The default output folder is `拼版输出` next to the first input file. If a filename already exists, the app adds a numeric suffix.
 
 ### Merging and numbering
+
+**生成目录 (Table of contents, v1.1.0)** is off by default. Enable it to add a printable contents section to the preview and exported PDF. Each entry lists the filename, the numbers printed beneath the source pages, and the final PDF page range, including the contents pages in the count. Click an entry in the exported PDF to jump to its first sheet. Ranges can overlap when files share a sheet. Separate exports each get their own table of contents.
 
 By default, the app combines files in list order, fills sheets across file boundaries, and numbers pages continuously. It also creates a bookmark for each source file. When merging, you can change sheet breaks and numbering independently.
 
@@ -137,6 +141,7 @@ Run these commands in the same environment. The build produces `dist/pdf拼接.e
 | [main.py](main.py) | 程序入口 / Application entry point |
 | [pdf_sheet_composer/gui.py](pdf_sheet_composer/gui.py) | 文件队列、预览和后台导出 / File queue, preview and background export |
 | [pdf_sheet_composer/impose.py](pdf_sheet_composer/impose.py) | 纸张尺寸、分页、编号和写入 / Paper sizing, pagination, numbering and PDF output |
+| [pdf_sheet_composer/contents.py](pdf_sheet_composer/contents.py) | 目录分页、页码范围与跳转 / Contents pages, page ranges and links |
 | [tests/](tests/) | 自动化测试 / Automated tests |
 | [build.ps1](build.ps1) | Windows 打包脚本 / Windows build script |
 | [windows.yml](.github/workflows/windows.yml) | Windows 测试与构建 / Windows CI checks |

@@ -61,6 +61,7 @@ class Window:
         )
         self.n, self.direction = 8, tk.StringVar(value=AUTO)
         self.fresh, self.restart = tk.BooleanVar(), tk.BooleanVar()
+        self.contents = tk.BooleanVar(value=False)
         self.controls, self.combos, self.checks = [], [], []
         self.style()
         self.header()
@@ -294,7 +295,12 @@ class Window:
                 self.grid_menu = cb
         checkrow = tk.Frame(wrap, bg=WHITE)
         checkrow.grid(row=2, column=0, columnspan=4, sticky="ew")
-        for text, var in [("每份文件另起一页", self.fresh), ("每份文件从 1 编号", self.restart)]:
+        self.options_list = [
+            ("生成目录", self.contents),
+            ("每份文件另起一页", self.fresh),
+            ("每份文件从 1 编号", self.restart),
+        ]
+        for text, var in self.options_list:
             cb = tk.Checkbutton(
                 checkrow,
                 text=text,
@@ -313,7 +319,7 @@ class Window:
                 overrelief="flat",
                 command=self.refresh,
             )
-            cb.pack(side="left", padx=(0, p(18)))
+            cb.pack(side="left", padx=(0, p(10)))
             self.checks.append(cb)
 
     def queue(self, parent):
@@ -503,20 +509,20 @@ class Window:
             self.restart.get(),
             n=self.n,
             direction=self.direction.get(),
+            contents=self.contents.get(),
         )
-        self.sheets = [(job, i) for job in self.jobs for i in range(len(job.sheets))]
+        self.sheets = [(job, i) for job in self.jobs for i in range(job.page_count)]
         self.index = 0
         self.open_btn.pack_forget()
         state = "normal" if self.sources else "disabled"
         for b in [self.go, *self.actions]:
             b.config(state=state)
-        for c, option, label in zip(
-            self.checks, (self.fresh, self.restart), ("每份文件另起一页", "每份文件从 1 编号")
-        ):
+        for c, (label, option) in zip(self.checks, self.options_list):
+            forced = each and option is not self.contents
             c.config(
-                state="disabled" if each else "normal",
+                state="disabled" if forced else "normal",
                 fg=TEAL if option.get() else INK,
-                text=("☑  " if each or option.get() else "☐  ") + label,
+                text=("☑  " if forced or option.get() else "☐  ") + label,
             )
         total = sum(s.count for s in self.sources)
         self.stats.config(
@@ -544,7 +550,8 @@ class Window:
         if self.busy or i < 0:
             return
         for n, (job, idx) in enumerate(self.sheets):
-            if any(t.src == self.sources[i] for t in job.sheets[idx]):
+            pos = idx - len(job.contents)
+            if pos >= 0 and any(t.src == self.sources[i] for t in job.sheets[pos]):
                 self.index = n
                 self.schedule()
                 break
@@ -587,8 +594,9 @@ class Window:
             )
         width_mm, height_mm = pw / PT_PER_MM, ph / PT_PER_MM
         orient = "竖向" if pw < ph else "横向"
+        layout = "目录" if count and sheet < len(job.contents) else f"{cols} 列 × {rows} 行"
         self.format.config(
-            text=f"{self.paper.get()} {orient}   ·   {width_mm:g} × {height_mm:g} mm   ·   {cols} 列 × {rows} 行"
+            text=f"{self.paper.get()} {orient}   ·   {width_mm:g} × {height_mm:g} mm   ·   {layout}"
         )
         avail_w, avail_h = w - p(28), h - p(28)
         # In comparison mode the same millimetre takes the same number of
@@ -676,7 +684,7 @@ class Window:
                 )
             except Exception as e:  # noqa: BLE001 - deliver worker failures to the UI thread
                 errors.append(f"{job.name}：{e}")
-            offset += len(job.sheets)
+            offset += job.page_count
         self.events.put(("done", (saved, errors)))
 
     def poll(self):
