@@ -25,8 +25,48 @@ class PreviewTests(unittest.TestCase):
         self.ui.add([path])
         root.update()
 
+    def test_footer_toggle_independent_of_contents(self):
+        ui = self.ui
+        self.assertFalse(ui.jobs[0].footer)
+        ui.mode.set("每份单独导出")
+        ui.refresh()
+        toggle = next(c for c in ui.checks if "底部页码" in c["text"])
+        toggle.invoke()
+        self.assertTrue(ui.jobs[0].footer)
+        self.assertFalse(ui.jobs[0].contents)
+
     def test_window_title(self):
         self.assertTrue(self.ui.root.title().startswith("pdf拼接"))
+
+    def test_cover_drag_snap_and_reset(self):
+        from pdf_sheet_composer.cover import Cover
+        from pdf_sheet_composer.cover_editor import CoverEditor
+
+        ui = self.ui
+        editor = CoverEditor(ui, Cover(text="Title"), 595, 842)
+        self.addCleanup(editor.destroy)
+        ui.root.update()
+        if editor.timer:
+            editor.after_cancel(editor.timer)
+        editor.render()
+        canvas = editor.canvas
+        x, y = canvas.winfo_width() // 2, canvas.winfo_height() // 2
+        canvas.event_generate("<ButtonPress-1>", x=x, y=y)
+        canvas.event_generate("<B1-Motion>", x=x + 2, y=y - 60)
+        canvas.event_generate("<ButtonRelease-1>")
+        cx, cy = editor.positions["text"]
+        self.assertAlmostEqual(cx, 0.5)
+        self.assertLess(cy, 0.45)
+        editor.center(1)
+        self.assertAlmostEqual(editor.positions["text"][1], 0.5)
+        editor.reset_positions()
+        self.assertIsNone(editor.positions["text"])
+
+    def test_output_name_survives_layout_change(self):
+        ui = self.ui
+        ui.output_name.set("复习资料")
+        ui.presets[4].invoke()
+        self.assertEqual(ui.output_name.get(), "复习资料")
 
     def test_toggle_contents_and_jump(self):
         ui = self.ui

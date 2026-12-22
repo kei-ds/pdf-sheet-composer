@@ -3,13 +3,14 @@
 import os
 import re
 import tempfile
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, replace
+from pathlib import Path, PureWindowsPath
 
 import pymupdf as pdf
 
 from . import APP_NAME
 from .contents import draw_contents, paginate
+from .cover import Cover, draw_cover
 
 # Keep physical dimensions in millimetres until the PDF boundary. The library's
 # named sizes round each edge to an integer point before layout.
@@ -57,10 +58,51 @@ class Job:
     columns: int
     rows: int
     contents: tuple = ()
+    footer: bool = False
+    skip_contents: bool = False
+    cover: Cover | None = None
+
+    @property
+    def cover_count(self):
+        return int(self.cover is not None)
+
+    @property
+    def body_start(self):
+        return self.cover_count + len(self.contents)
+
+    @property
+    def number_start(self):
+        return self.body_start if self.skip_contents else self.cover_count
+
+    @property
+    def numbered_count(self):
+        return self.page_count - self.number_start
 
     @property
     def page_count(self):
-        return len(self.contents) + len(self.sheets)
+        return self.body_start + len(self.sheets)
+
+
+def named_jobs(jobs, name):
+    """Validate a filename without letting it change the output directory."""
+    stem = name.strip()
+    if not stem:
+        return jobs
+    if stem.lower().endswith(".pdf"):
+        stem = stem[:-4].strip()
+    if (
+        not stem
+        or stem.endswith(".")
+        or PureWindowsPath(stem).is_reserved()
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', stem)
+    ):
+        raise ValueError("请输入有效的文件名，不要包含路径或特殊符号。")
+    if len(stem.encode("utf-16-le")) > 460:
+        raise ValueError("文件名过长，请缩短后再导出。")
+    return [
+        replace(job, name=(stem if len(jobs) == 1 else f"{stem}_{i:02}") + ".pdf")
+        for i, job in enumerate(jobs, 1)
+    ]
 
 
 def sort_key(path):
@@ -112,11 +154,12 @@ def geometry(sources, paper, n, layout, direction):
     return max(((pw, ph, c, r) for pw, ph in sizes[direction] for c, r in choices), key=score)
 
 
-def cell_size(width, height, cols, rows):
+def cell_size(width, height, cols, rows, footer=False):
     unit = min(width, height) / 595
     margin, gap, band = 15 * unit, 9 * unit, 14 * unit
     cw = (width - margin * 2 - gap * (cols - 1)) / cols
-    ch = (height - margin * 2 - gap * (rows - 1)) / rows
+    reserve = 24 * unit if footer else 0
+    ch = (height - reserve - margin * 2 - gap * (rows - 1)) / rows
     return cw, ch, margin, gap, band
 
 
@@ -131,12 +174,25 @@ def plan(
     n=8,
     direction="自动",
     contents=False,
+    footer=False,
+    skip_contents=False,
+    cover=None,
 ):
     if not sources:
         return []
     if separate:
         return [
-            plan([source], paper, layout, n=n, direction=direction, contents=contents)[0]
+            plan(
+                [source],
+                paper,
+                layout,
+                n=n,
+                direction=direction,
+                contents=contents,
+                footer=footer,
+                skip_contents=skip_contents,
+                cover=cover,
+            )[0]
             for source in sources
         ]
     w, h, columns, rows = geometry(sources, paper, n, layout, direction)
@@ -153,7 +209,20 @@ def plan(
     name = sources[0].path.stem if len(sources) == 1 else "合并"
     suffix = f"_{n}合1.pdf"
     index_pages = paginate(sheets, w, h) if contents else ()
-    return [Job(name[:130] + suffix, sheets, w, h, columns, rows, index_pages)]
+    return [
+        Job(
+            name[:130] + suffix,
+            sheets,
+            w,
+            h,
+            columns,
+            rows,
+            index_pages,
+            footer,
+            skip_contents,
+            cover,
+        )
+    ]
 
 
 class Reader:
@@ -183,7 +252,7 @@ def draw_sheet(output, reader, job, tiles):
     page = output.new_page(width=job.width, height=job.height)
     cols, rows = job.columns, job.rows
     unit = min(job.width, job.height) / 595
-    cw, ch, margin, gap, band = cell_size(job.width, job.height, cols, rows)
+    cw, ch, margin, gap, band = cell_size(job.width, job.height, cols, rows, job.footer)
     for pos, tile in enumerate(tiles):
         x = margin + pos % cols * (cw + gap)
         y = margin + pos // cols * (ch + gap)
@@ -222,15 +291,35 @@ def draw_sheet(output, reader, job, tiles):
     return page
 
 
+def draw_footer(page, job, index):
+    if not job.footer or index < job.number_start:
+        return
+    # A preview document has just one page, so use the final output index.
+    label = f"{index + 1 - job.number_start} / {job.numbered_count}"
+    unit = min(job.width, job.height) / 595
+    size = 12 * unit
+    width = pdf.get_text_length(label, fontname="hebo", fontsize=size)
+    page.insert_text(
+        ((job.width - width) / 2, job.height - 19 * unit),
+        label,
+        fontname="hebo",
+        fontsize=size,
+        color=(0.08, 0.17, 0.24),
+    )
+
+
 def preview(job, sheet, width, height):
     reader = Reader()
     try:
         with pdf.open() as doc:
-            if sheet < len(job.contents):
+            if sheet < job.cover_count:
+                page = draw_cover(doc, job.width, job.height, job.cover)
+            elif sheet < job.body_start:
                 page = doc.new_page(width=job.width, height=job.height)
-                draw_contents(page, job, sheet, links=False)
+                draw_contents(page, job, sheet - job.cover_count, links=False)
             else:
-                page = draw_sheet(doc, reader, job, job.sheets[sheet - len(job.contents)])
+                page = draw_sheet(doc, reader, job, job.sheets[sheet - job.body_start])
+            draw_footer(page, job, sheet)
             scale = min(width / job.width, height / job.height)
             return page.get_pixmap(matrix=pdf.Matrix(scale, scale), alpha=False).tobytes("ppm")
     finally:
@@ -248,20 +337,35 @@ def export(job, folder, progress=lambda n: None):
         temp = Path(f.name)
     try:
         with pdf.open() as doc:
+            if job.cover:
+                draw_cover(doc, job.width, job.height, job.cover)
+                toc.append([1, "封面", 1])
+                progress(1)
             if job.contents:
-                toc.append([1, "目录", 1])
+                toc.append([1, "目录", 1 + job.cover_count])
                 for _ in job.contents:
                     doc.new_page(width=job.width, height=job.height)
-            for i, tiles in enumerate(job.sheets, 1 + len(job.contents)):
+            for i, tiles in enumerate(job.sheets, 1 + job.body_start):
                 for tile in tiles:
                     if tile.index == 0:
                         toc.append([1, tile.src.path.stem, i])
-                draw_sheet(doc, reader, job, tiles)
+                page = draw_sheet(doc, reader, job, tiles)
+                draw_footer(page, job, i - 1)
                 progress(i - len(job.contents))
             # Link targets must already exist before inserting PDF destinations.
             for i in range(len(job.contents)):
-                draw_contents(doc[i], job, i)
-                progress(len(job.sheets) + i + 1)
+                pos = i + job.cover_count
+                draw_contents(doc[pos], job, i)
+                draw_footer(doc[pos], job, pos)
+                progress(len(job.sheets) + pos + 1)
+            if job.number_start:
+                labels = []
+                if job.cover:
+                    labels.append({"startpage": 0, "prefix": "Cover"})
+                if job.skip_contents and job.contents:
+                    labels.append({"startpage": job.cover_count, "style": "r", "firstpagenum": 1})
+                labels.append({"startpage": job.number_start, "style": "D", "firstpagenum": 1})
+                doc.set_page_labels(labels)
             doc.set_toc(toc)
             doc.set_metadata({"title": Path(job.name).stem, "creator": APP_NAME})
             doc.save(temp, garbage=3, deflate=True, use_objstms=1)

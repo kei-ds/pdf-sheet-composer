@@ -65,6 +65,7 @@ def paginate(sheets, width, height):
 def draw_contents(page, job, index, links=True):
     w, h = job.width, job.height
     count = len(job.contents)
+    offset = job.body_start - job.number_start
     font = pdf.Font("cjk")
     writers = {color: pdf.TextWriter(page.rect) for color in (INK, MUTED, TEAL)}
 
@@ -76,7 +77,8 @@ def draw_contents(page, job, index, links=True):
     page.draw_rect((32, 35, 37, 61), color=None, fill=TEAL)
     label(49, 57, "目录", 24)
     total = job.contents[-1][-1].order
-    label(w - 32, 55, f"{total} 份文件    /    共 {job.page_count} 页", 11, MUTED, True)
+    prefix = "正文" if job.skip_contents else "共"
+    label(w - 32, 55, f"{total} 份文件    /    {prefix} {job.numbered_count} 页", 11, MUTED, True)
     page.draw_rect((32, 82, w - 32, 111), color=None, fill=(0.90, 0.96, 0.95))
     label(41, 101, "序号", 10, TEAL)
     label(82, 101, "文件名", 10, TEAL)
@@ -88,7 +90,7 @@ def draw_contents(page, job, index, links=True):
         for i, line in enumerate(entry.lines):
             label(82, y + 19 + 15 * i, line)
         label(w - 153, y + 19, entry.numbers, 10, MUTED, True)
-        label(w - 42, y + 19, span(entry.start + count, entry.end + count), 11, TEAL, True)
+        label(w - 42, y + 19, span(entry.start + offset, entry.end + offset), 11, TEAL, True)
         bottom = y + entry.height
         page.draw_line((32, bottom), (w - 32, bottom), color=(0.83, 0.88, 0.90), width=0.6)
         if links:
@@ -96,12 +98,13 @@ def draw_contents(page, job, index, links=True):
                 {
                     "kind": pdf.LINK_GOTO,
                     "from": pdf.Rect(32, y, w - 32, bottom),
-                    "page": entry.start + count - 1,
+                    "page": entry.start + job.body_start - 1,
                     "to": pdf.Point(0, 0),
                 }
             )
         y = bottom
     label(32, h - 23, "点击文件名跳转至起始页", 9, MUTED)
-    label(w - 32, h - 23, f"目录    {index + 1} / {count}", 9, MUTED, True)
+    if not job.footer and not job.skip_contents:
+        label(w - 32, h - 23, f"目录    {index + 1} / {count}", 9, MUTED, True)
     for color, writer in writers.items():
         writer.write_text(page, color=color)

@@ -77,6 +77,88 @@ class ImpositionTests(unittest.TestCase):
         self.assertEqual([j.page_count for j in separate], [3, 2])
         self.assertEqual(plan(sources, n=4)[0].page_count, 2)
 
+    def test_footer_matches_final_pages(self):
+        sources = [self.make("one.pdf", 5), self.make("two.pdf", 3)]
+        job = plan(sources, n=4, contents=True, footer=True, restart=True)[0]
+        with pdf.open(export(job, self.folder)) as doc:
+            self.assertEqual([link["page"] for link in doc[0].get_links()], [1, 2])
+            for i, page in enumerate(doc):
+                self.assertIn(f"{i + 1} / 3", page.get_text().splitlines())
+                scale = min(400 / job.width, 500 / job.height)
+                pix = page.get_pixmap(matrix=pdf.Matrix(scale, scale))
+                self.assertEqual(preview(job, i, 400, 500), pix.tobytes("ppm"))
+        for job in plan(sources, n=4, separate=True, footer=True):
+            with pdf.open(export(job, self.folder)) as doc:
+                self.assertIn(f"1 / {len(doc)}", doc[0].get_text().splitlines())
+        with pdf.open(export(plan(sources)[0], self.folder)) as doc:
+            self.assertNotIn("1 / 1", doc[0].get_text())
+
+    def test_body_numbering(self):
+        sources = [self.make("one.pdf", 5), self.make("two.pdf", 3)]
+        job = plan(sources, n=4, contents=True, footer=True, skip_contents=True)[0]
+        with pdf.open(export(job, self.folder)) as doc:
+            self.assertIn("1–2", doc[0].get_text())
+            self.assertNotIn(" / 3", doc[0].get_text())
+            self.assertIn("1 / 2", doc[1].get_text())
+            self.assertIn("2 / 2", doc[2].get_text())
+            self.assertEqual([link["page"] for link in doc[0].get_links()], [1, 2])
+            self.assertEqual(doc[1].get_label(), "1")
+
+    def test_cover_links_and_labels(self):
+        from pdf_sheet_composer.cover import Cover
+
+        sources = [self.make("one.pdf", 5), self.make("two.pdf", 3)]
+        with pdf.open(sources[0].path) as sample:
+            image = sample[0].get_pixmap().tobytes("png")
+        cover = Cover(text="学习笔记", size=35, bold=True, image=image)
+        for skip in (True, False):
+            job = plan(sources, n=4, contents=True, footer=True, cover=cover, skip_contents=skip)[0]
+            with pdf.open(export(job, self.folder)) as doc:
+                self.assertEqual(len(doc), 4)
+                self.assertIn("学习笔记", doc[0].get_text())
+                self.assertTrue(doc[0].get_images())
+                self.assertNotIn("/", doc[0].get_text())
+                self.assertIn("1–2" if skip else "2–3", doc[1].get_text())
+                self.assertIn("1 / 2" if skip else "2 / 3", doc[2].get_text())
+                self.assertEqual([link["page"] for link in doc[1].get_links()], [2, 3])
+                self.assertEqual([item[2] for item in doc.get_toc()], [1, 2, 3, 4])
+                for i in range(4):
+                    self.assertTrue(preview(job, i, 320, 400).startswith(b"P6"))
+
+    def test_output_names(self):
+        from pdf_sheet_composer.impose import named_jobs
+
+        sources = [self.make("one.pdf", 1), self.make("two.pdf", 1)]
+        jobs = plan(sources)
+        custom = named_jobs(jobs, "讲义.pdf")
+        self.assertEqual(export(custom[0], self.folder).name, "讲义.pdf")
+        self.assertEqual(export(custom[0], self.folder).name, "讲义 (2).pdf")
+        parts = named_jobs(plan(sources, separate=True), "复习")
+        self.assertEqual([j.name for j in parts], ["复习_01.pdf", "复习_02.pdf"])
+        self.assertEqual(named_jobs(jobs, "  "), jobs)
+        for invalid in ("../bad", "CON", "a:b", ".pdf", "bad*"):
+            with self.assertRaises(ValueError):
+                named_jobs(jobs, invalid)
+
+    def test_cover_positions(self):
+        from pdf_sheet_composer.cover import Cover
+
+        src = self.make("demo.pdf", 1)
+        with pdf.open(src.path) as d:
+            image = d[0].get_pixmap().tobytes("png")
+        cover = Cover(
+            text="Title", image=image, text_pos=(0.3, 0.82), image_pos=(0.7, 0.25), image_scale=0.4
+        )
+        job = plan([src], cover=cover, direction="竖向")[0]
+        with pdf.open(export(job, self.folder)) as d:
+            page = d[0]
+            for box, x, y in [
+                (page.search_for("Title")[0], 0.3, 0.82),
+                (pdf.Rect(page.get_image_info()[0]["bbox"]), 0.7, 0.25),
+            ]:
+                self.assertAlmostEqual((box.x0 + box.x1) / 2 / job.width, x, delta=0.01)
+                self.assertAlmostEqual((box.y0 + box.y1) / 2 / job.height, y, delta=0.02)
+
     def test_contents_pagination(self):
         sources = [self.make("文档" * 20 + str(i) + ".pdf", 1) for i in range(37)]
         job = plan(sources, contents=True, direction="横向", fresh=True, restart=True)[0]

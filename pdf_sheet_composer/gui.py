@@ -12,6 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
 from . import APP_NAME
+from .cover_editor import CoverEditor
 from .impose import (
     GRIDS,
     PAPER_MM,
@@ -20,6 +21,7 @@ from .impose import (
     geometry,
     grid_options,
     inspect_pdf,
+    named_jobs,
     plan,
     preview,
     sort_key,
@@ -62,6 +64,10 @@ class Window:
         self.n, self.direction = 8, tk.StringVar(value=AUTO)
         self.fresh, self.restart = tk.BooleanVar(), tk.BooleanVar()
         self.contents = tk.BooleanVar(value=False)
+        self.footer_enabled = tk.BooleanVar(value=False)
+        self.skip_contents = tk.BooleanVar()
+        self.cover_enabled = tk.BooleanVar()
+        self.cover = None
         self.controls, self.combos, self.checks = [], [], []
         self.style()
         self.header()
@@ -232,6 +238,18 @@ class Window:
         self.button(bar, "更改目录", self.change_folder).pack(side="right", padx=p(6))
         text = tk.Frame(bar, bg=WHITE)
         text.pack(side="left", fill="x", expand=True, padx=p(22))
+        names = tk.Frame(text, bg=WHITE)
+        names.pack(fill="x", pady=(p(6), p(3)))
+        self.name_label = self.label(names, "文件名", 13, INK, True)
+        self.name_label.pack(side="left", padx=(0, p(8)))
+        self.output_name = tk.StringVar()
+        self.name_input = ttk.Entry(
+            names, textvariable=self.output_name, font=self.font(), width=16
+        )
+        self.name_input.pack(side="left", fill="x", expand=True)
+        self.name_hint = self.label(names, ".pdf", 12, MUTED)
+        self.name_hint.pack(side="left", padx=p(6))
+        self.auto_name = ""
         self.where = self.label(text, "", 13, INK, True)
         self.where.pack(fill="x")
         self.status = self.label(text, "", 12, MUTED)
@@ -297,10 +315,13 @@ class Window:
         checkrow.grid(row=2, column=0, columnspan=4, sticky="ew")
         self.options_list = [
             ("生成目录", self.contents),
+            ("目录不计页码", self.skip_contents),
+            ("底部页码", self.footer_enabled),
+            ("制作封面", self.cover_enabled),
             ("每份文件另起一页", self.fresh),
             ("每份文件从 1 编号", self.restart),
         ]
-        for text, var in self.options_list:
+        for i, (text, var) in enumerate(self.options_list):
             cb = tk.Checkbutton(
                 checkrow,
                 text=text,
@@ -317,10 +338,33 @@ class Window:
                 relief="flat",
                 offrelief="flat",
                 overrelief="flat",
-                command=self.refresh,
+                command=self.toggle_cover if var is self.cover_enabled else self.refresh,
             )
-            cb.pack(side="left", padx=(0, p(10)))
+            cb.grid(row=i // 2, column=i % 2, sticky="w", padx=(0, p(16)), pady=p(2))
             self.checks.append(cb)
+        self.edit_button = self.button(checkrow, "编辑封面", self.edit_cover, "accent")
+        self.edit_button.grid(row=1, column=2, sticky="w")
+
+    def toggle_cover(self):
+        if self.cover_enabled.get() and not self.cover:
+            self.edit_cover()
+        else:
+            self.refresh()
+
+    def edit_cover(self):
+        if self.busy:
+            return
+        w, h, *_ = geometry(
+            self.sources, self.paper.get(), self.n, self.layout.get(), self.direction.get()
+        )
+        editor = CoverEditor(self, self.cover, w, h)
+        self.root.wait_window(editor)
+        if editor.result is not None:
+            self.cover = editor.result
+            self.cover_enabled.set(True)
+        elif not self.cover:
+            self.cover_enabled.set(False)
+        self.refresh()
 
     def queue(self, parent):
         p = self.p
@@ -510,19 +554,31 @@ class Window:
             n=self.n,
             direction=self.direction.get(),
             contents=self.contents.get(),
+            footer=self.footer_enabled.get(),
+            skip_contents=self.contents.get() and self.skip_contents.get(),
+            cover=self.cover if self.cover_enabled.get() else None,
         )
         self.sheets = [(job, i) for job in self.jobs for i in range(job.page_count)]
+        batch = len(self.jobs) > 1
+        self.name_label.config(text="批量命名" if batch else "文件名")
+        self.name_hint.config(text="_01.pdf   留空沿用原名" if batch else ".pdf")
+        default = Path(self.jobs[0].name).stem if len(self.jobs) == 1 else ""
+        if self.output_name.get() == self.auto_name or not self.sources:
+            self.output_name.set(default)
+        self.auto_name = default
         self.index = 0
         self.open_btn.pack_forget()
         state = "normal" if self.sources else "disabled"
         for b in [self.go, *self.actions]:
             b.config(state=state)
         for c, (label, option) in zip(self.checks, self.options_list):
-            forced = each and option is not self.contents
+            forced = each and option in (self.fresh, self.restart)
+            inactive = option is self.skip_contents and not self.contents.get()
+            checked = forced or (option.get() and not inactive)
             c.config(
-                state="disabled" if forced else "normal",
+                state="disabled" if forced or inactive else "normal",
                 fg=TEAL if option.get() else INK,
-                text=("☑  " if forced or option.get() else "☐  ") + label,
+                text=("☑  " if checked else "☐  ") + label,
             )
         total = sum(s.count for s in self.sources)
         self.stats.config(
@@ -550,7 +606,7 @@ class Window:
         if self.busy or i < 0:
             return
         for n, (job, idx) in enumerate(self.sheets):
-            pos = idx - len(job.contents)
+            pos = idx - job.body_start
             if pos >= 0 and any(t.src == self.sources[i] for t in job.sheets[pos]):
                 self.index = n
                 self.schedule()
@@ -594,7 +650,9 @@ class Window:
             )
         width_mm, height_mm = pw / PT_PER_MM, ph / PT_PER_MM
         orient = "竖向" if pw < ph else "横向"
-        layout = "目录" if count and sheet < len(job.contents) else f"{cols} 列 × {rows} 行"
+        layout = f"{cols} 列 × {rows} 行"
+        if count and sheet < job.body_start:
+            layout = "封面" if sheet < job.cover_count else "目录"
         self.format.config(
             text=f"{self.paper.get()} {orient}   ·   {width_mm:g} × {height_mm:g} mm   ·   {layout}"
         )
@@ -662,6 +720,13 @@ class Window:
     def start(self):
         if not self.jobs or self.busy:
             return
+        try:
+            jobs = named_jobs(self.jobs, self.output_name.get())
+        except ValueError as exc:
+            messagebox.showwarning("检查文件名", str(exc), parent=self.root)
+            self.name_input.focus_set()
+            return
+        self.name_input.configure(state="disabled")
         self.busy = True
         self.open_btn.pack_forget()
         for b in self.controls + self.checks + self.combos:
@@ -670,7 +735,7 @@ class Window:
         self.status.config(text="正在拼版，请稍候…", fg=TEAL)
         self.progress.config(maximum=len(self.sheets), value=0)
         self.progress.pack(side="bottom", fill="x")
-        threading.Thread(target=self.write, args=(self.jobs, self.directory()), daemon=True).start()
+        threading.Thread(target=self.write, args=(jobs, self.directory()), daemon=True).start()
         self.root.after(80, self.poll)
 
     def write(self, jobs, folder):
@@ -702,6 +767,7 @@ class Window:
 
     def finish(self, saved, errors):
         self.busy = False
+        self.name_input.configure(state="normal")
         self.progress.pack_forget()
         for b in self.controls:
             b.config(state="normal")

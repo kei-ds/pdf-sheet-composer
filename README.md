@@ -10,6 +10,16 @@ Turn PDFs into numbered handouts on Windows. Choose how many pages fit on each s
 
 ![4 份 PDF 共 36 页，四合一后为 9 页。Four PDFs with 36 pages laid out on 9 sheets.](docs/preview.png)
 
+## v1.2.0
+
+新增封面编辑、底部页码和自定义文件名。打印讲义时，可让目录跳过封面和目录页，从正文第 1 页开始标注页码。
+
+Design a cover, print page numbers and choose the output filename. You can start numbering at 1 on the first body sheet and use the same numbers in the table of contents.
+
+![封面编辑器中的文字、图片和居中工具 / Cover editor with text, image and alignment controls](docs/cover-editor.png)
+
+[所有版本 / All releases](https://github.com/kei-ds/pdf-sheet-composer/releases) · [v1.1.0](https://github.com/kei-ds/pdf-sheet-composer/releases/tag/v1.1.0) · [v1.0.0](https://github.com/kei-ds/pdf-sheet-composer/releases/tag/v1.0.0)
+
 ## 简体中文
 
 ### 快速开始
@@ -21,9 +31,22 @@ Turn PDFs into numbered handouts on Windows. Choose how many pages fit on each s
 3. **选择布局。** 默认每张纸排 8 页。点击“4合1”可切换为四宫格。原页从左到右、从上到下排列，编号放在内容下方。最后一张没排满的位置留白。
 4. **预览并导出。** 用滚轮或 Page Up、Page Down 翻页。点击“导出 PDF”，默认保存到第一份 PDF 所在目录下的 `拼版输出` 文件夹。遇到同名文件会自动加序号。
 
+### 封面和正文页码
+
+- 勾选“制作封面”，输入多行文字，选择字体、字号（8–120 磅）和加粗样式，或插入一张 PNG/JPEG 图片。可以只用文字或图片。点击“应用封面”保存本次设置，再点“编辑封面”可修改。图片保持比例，文字过长时会自动缩小。
+- 在封面预览中拖动文字或图片，靠近纸张中线时自动吸附。可取消“自动吸附中线”，也可选中对象后点“水平居中”或“垂直居中”。点击“自动排版”会恢复上下排列并整体居中。使用“图片大小”滑杆可按比例缩放图片。
+- 封面位于目录之前，始终不计页码。分别导出时，各文件使用同一封面。
+- 勾选“生成目录”后可选择“目录不计页码”。选中后正文从 1 开始，目录列出的页码和页脚同步调整。若还要打印页码，请勾选“底部页码”。例如封面 1 页、目录 2 页、正文 4 页，预览中第 4 页的页脚为 `1 / 4`。
+
+### 输出文件名
+
+导出前在窗口底部修改文件名，扩展名会自动补齐。多份单独导出时输入“讲义”可得到“讲义_01.pdf”“讲义_02.pdf”等，留空则沿用按原文件名生成的名称。
+
 ### 合并、分页和编号
 
-**生成目录（v1.1.0）** 默认关闭。勾选后，预览和导出文件开头会增加可打印的目录，列出每份 PDF 的文件名、原页编号和拼接后页码。页码包含目录自身，点击导出文件中的条目可跳转到对应起始页。多份文件共用同一张纸时，页码范围会重叠。单独导出时，每份 PDF 都有自己的目录。
+**底部页码** 默认关闭，可以独立于“生成目录”使用。勾选后，每页底部居中显示“当前页 / 总页数”。默认计入目录页。例如目录占 1 页、正文占 4 页时，第一张正文底部显示 `2 / 5`。选择“每份文件从 1 编号”只影响原页编号，合并后的页脚仍连续计数。单独导出时，各份 PDF 的页脚都从 1 开始。
+
+**生成目录** 默认关闭。勾选后，预览和导出文件的正文前会增加可打印的目录，列出每份 PDF 的文件名、原页编号和拼接后页码。页码默认包含目录自身，点击导出文件中的条目可跳转到对应起始页。多份文件共用同一张纸时，页码范围会重叠。单独导出时，每份 PDF 都有自己的目录。
 
 默认按列表顺序合并，跨文件连续排版和编号，并按源文件名创建书签。合并时可以分别控制分页和编号。
 
@@ -54,9 +77,22 @@ Download the [portable Windows x64 ZIP](https://github.com/kei-ds/pdf-sheet-comp
 3. **Choose a layout.** The default is eight pages per sheet. Select **4合1** for a 2 × 2 grid. Pages run left to right, then top to bottom. Each page number sits below its content. Unused slots on the last sheet stay blank.
 4. **Preview and export.** Scroll or use Page Up and Page Down to browse the sheets. Click **导出 PDF**. The default output folder is `拼版输出` next to the first input file. If a filename already exists, the app adds a numeric suffix.
 
+### Cover and body numbering
+
+- Select **制作封面** to add a cover. Enter a multiline title, choose a font, size (8–120 pt) and bold style, or insert one PNG or JPEG. Text and image can be used independently. Select **应用封面** to apply and **编辑封面** to edit.
+- Drag the text or image in the cover preview. Objects snap to the page centerlines unless you turn off **自动吸附中线**. Use **水平居中** or **垂直居中** to center the selected object, **自动排版** to restore a centered stack, and **图片大小** to scale the image.
+- The cover comes before the contents and is always unnumbered. Separate exports share the same cover.
+- With **生成目录** enabled, select **目录不计页码** to start numbering at 1 on the first body sheet. The contents ranges follow this setting. Enable **底部页码** to print the numbers. With a cover, two contents pages and four body sheets, the fourth page in the preview reads `1 / 4`.
+
+### Output filenames
+
+Edit **文件名** before exporting. The app adds the PDF extension. For separate exports, enter a common base name to get files such as `Notes_01.pdf` and `Notes_02.pdf`, or leave it blank to keep the generated names.
+
 ### Merging and numbering
 
-**生成目录 (Table of contents, v1.1.0)** is off by default. Enable it to add a printable contents section to the preview and exported PDF. Each entry lists the filename, the numbers printed beneath the source pages, and the final PDF page range, including the contents pages in the count. Click an entry in the exported PDF to jump to its first sheet. Ranges can overlap when files share a sheet. Separate exports each get their own table of contents.
+**底部页码 (Page numbers)** is off by default and works with or without a table of contents. The centered footer shows the current page and total page count, including contents pages by default. With one contents page and four sheets of material, the first sheet reads `2 / 5`. Restarting source labels does not reset the footer. Separate exports each start at 1.
+
+**生成目录 (Table of contents)** is off by default. Enable it to add a printable contents section to the preview and exported PDF. Each entry lists the filename, the numbers printed beneath the source pages, and the final PDF page range, including the contents pages by default. Click an entry in the exported PDF to jump to its first sheet. Ranges can overlap when files share a sheet. Separate exports each get their own table of contents.
 
 By default, the app combines files in list order, fills sheets across file boundaries, and numbers pages continuously. It also creates a bookmark for each source file. When merging, you can change sheet breaks and numbering independently.
 
@@ -142,6 +178,8 @@ Run these commands in the same environment. The build produces `dist/pdf拼接.e
 | [pdf_sheet_composer/gui.py](pdf_sheet_composer/gui.py) | 文件队列、预览和后台导出 / File queue, preview and background export |
 | [pdf_sheet_composer/impose.py](pdf_sheet_composer/impose.py) | 纸张尺寸、分页、编号和写入 / Paper sizing, pagination, numbering and PDF output |
 | [pdf_sheet_composer/contents.py](pdf_sheet_composer/contents.py) | 目录分页、页码范围与跳转 / Contents pages, page ranges and links |
+| [pdf_sheet_composer/cover.py](pdf_sheet_composer/cover.py) | 封面排版与渲染 / Cover layout and rendering |
+| [pdf_sheet_composer/cover_editor.py](pdf_sheet_composer/cover_editor.py) | 封面预览、拖动与对齐 / Cover preview, dragging and alignment |
 | [tests/](tests/) | 自动化测试 / Automated tests |
 | [build.ps1](build.ps1) | Windows 打包脚本 / Windows build script |
 | [windows.yml](.github/workflows/windows.yml) | Windows 测试与构建 / Windows CI checks |
